@@ -198,7 +198,7 @@
       max: d3.max(PEOPLE, (p) => p.n),
       right: (r) => fmt(r.n),
       rightMuted: (r) => `· ${ago(r.last)}`,
-      tip: (r) => [`Rank ${r.rank} of ${PEOPLE.length}`, r.districts.join(', ') || 'No district', plural(r.n, 'form'), ...formsShown().filter((f) => r[f]).map((f) => `${SHORT[f]}: ${r[f]}`), `Last sent: ${when(r.last)}`, r.typed.length ? `Also typed as: ${r.typed.slice(0, 4).join(' · ')}${r.typed.length > 4 ? ' …' : ''}` : null],
+      tip: (r) => [`Rank ${r.rank} of ${PEOPLE.length}`, r.districts.join(', ') || 'No district', plural(r.n, 'form'), ...formsShown().filter((f) => r[f]).map((f) => `${SHORT[f]}: ${r[f]}`), `Last sent: ${when(r.last)}`],
     });
   }
 

@@ -61,10 +61,15 @@ const day = (r) => (r._submission_time || '').slice(0, 10) || null;
 //   4. are a first name alone that matches exactly one full name ("Jemima" -> "Jemima Stoph").
 // The most common spelling is shown. Edit the lists below to force or block a merge.
 const SAME_PERSON = [
-  // ['Name as typed', 'Name to show'] — add pairs here once confirmed
+  // ['Name as typed', 'Correct name'] — confirmed by the regional team
+  ['Christian Pray', 'Christian Prah'],
+  ['Christiana Prah', 'Christian Prah'],
+  ['Emmanuella Macklin', 'Emmanuella Maclean'],
+  ['Josephine Yeboah', 'Josephine Owusu-Yeboah'],
+  ['Clement Tettey and Clement Amankwah', 'Clement Tettey'],
 ];
 const NOT_SAME_PERSON = [
-  ['Christian Pray', 'Christiana Prah'],
+  // ['Name A', 'Name B'] — names that look alike but are different people
 ];
 const SPELLING = { 'getrude noami sarpomaah': 'Gertrude Noami Sarpomaah' };
 
@@ -85,7 +90,8 @@ function similarity(a, b) { // 1 - normalised edit distance
 
 function mergeSupervisorNames(rows) {
   const blocked = new Set(NOT_SAME_PERSON.map(([a, b]) => [nameKey(a), nameKey(b)].sort().join('|')));
-  const forced = new Map(SAME_PERSON.map(([a, b]) => [nameKey(a), nameKey(b)]));
+  const forced = new Map(SAME_PERSON.map(([a, b]) => [nameKey(cleanName(a)), nameKey(cleanName(b))]));
+  const forcedName = new Map(SAME_PERSON.map(([, b]) => [nameKey(cleanName(b)), b]));
   const groups = new Map(); // key -> { rows, district }
   for (const r of rows) {
     if (!r.interviewer) continue;
@@ -127,6 +133,8 @@ function mergeSupervisorNames(rows) {
     let best = [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0] || cleanName(all[0].interviewer);
     best = best.replace(/\s+[A-Z]$/, ''); // drop a trailing initial ("Christian Sarfo A")
     best = SPELLING[best.toLowerCase()] || best;
+    const confirmed = members.find((k) => forcedName.has(k));
+    if (confirmed) best = forcedName.get(confirmed);
     all.forEach((r) => { if (r.interviewer !== best) r.interviewer_as_typed = r.interviewer; r.interviewer = best; });
   }
 }
