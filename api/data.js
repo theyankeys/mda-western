@@ -52,6 +52,85 @@ const gps = (v) => {
 };
 const day = (r) => (r._submission_time || '').slice(0, 10) || null;
 
+// ---------------- supervisor name merging ----------------
+// Supervisors type their names differently from form to form ("HERBERT YANKEY", "Herbert yankey",
+// "herert yankey"). Names are merged when, within the same district, they:
+//   1. match after ignoring capitals, spacing, punctuation, word order and single-letter initials;
+//   2. are the same letters with or without a space ("EstherAnaman");
+//   3. differ only by small typos in each word ("Georgina Akirefi" / "Georgina Akyirefi");
+//   4. are a first name alone that matches exactly one full name ("Jemima" -> "Jemima Stoph").
+// The most common spelling is shown. Edit the lists below to force or block a merge.
+const SAME_PERSON = [
+  // ['Name as typed', 'Name to show'] — add pairs here once confirmed
+];
+const NOT_SAME_PERSON = [
+  ['Christian Pray', 'Christiana Prah'],
+];
+const SPELLING = { 'getrude noami sarpomaah': 'Gertrude Noami Sarpomaah' };
+
+function cleanName(n) {
+  n = String(n || '').replace(/["“”\n\t]+/g, ' ').replace(/(\w)\.(?=\w)/g, '$1 ').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return n.split(' ').map((w) => (w === w.toUpperCase() && w.length <= 3 ? w : w.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join('-'))).join(' ');
+}
+const nameTokens = (n) => n.toLowerCase().replace(/-/g, ' ').replace(/[^a-z ]/g, ' ').split(/\s+/).filter((t) => t.length > 1 && !['dr', 'mr', 'mrs', 'ms'].includes(t));
+const nameKey = (n) => nameTokens(n).sort().join(' ');
+function similarity(a, b) { // 1 - normalised edit distance
+  if (a === b) return 1;
+  const m = a.length, n = b.length;
+  const d = Array.from({ length: m + 1 }, (_, i) => { const row = new Array(n + 1).fill(0); row[0] = i; return row; });
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return 1 - d[m][n] / Math.max(m, n);
+}
+
+function mergeSupervisorNames(rows) {
+  const blocked = new Set(NOT_SAME_PERSON.map(([a, b]) => [nameKey(a), nameKey(b)].sort().join('|')));
+  const forced = new Map(SAME_PERSON.map(([a, b]) => [nameKey(a), nameKey(b)]));
+  const groups = new Map(); // key -> { rows, district }
+  for (const r of rows) {
+    if (!r.interviewer) continue;
+    let k = nameKey(cleanName(r.interviewer));
+    if (forced.has(k)) k = forced.get(k);
+    if (!k) continue;
+    if (!groups.has(k)) groups.set(k, { rows: [] });
+    groups.get(k).rows.push(r);
+  }
+  for (const g of groups.values()) {
+    const c = new Map(); g.rows.forEach((r) => c.set(r.district, (c.get(r.district) || 0) + 1));
+    g.district = [...c].sort((a, b) => b[1] - a[1])[0][0];
+  }
+  const keys = [...groups.keys()].sort((a, b) => groups.get(b).rows.length - groups.get(a).rows.length);
+  const parent = new Map(keys.map((k) => [k, k]));
+  const find = (k) => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+  const isBlocked = (a, b) => blocked.has([a, b].sort().join('|'));
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+    const a = keys[i], b = keys[j];
+    if (groups.get(a).district !== groups.get(b).district || isBlocked(a, b)) continue;
+    const ta = a.split(' '), tb = b.split(' ');
+    const perms = (t) => (t.length > 3 ? [t.join('')] : t.length === 3 ? [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map((p) => p.map((i) => t[i]).join('')) : t.length === 2 ? [t[0] + t[1], t[1] + t[0]] : [t[0]]);
+    const sameLetters = perms(ta).some((x) => perms(tb).includes(x));
+    const typo = ta.length === tb.length && ta.length > 1 && similarity(a, b) >= 0.86 && ta.every((t, x) => similarity(t, tb[x]) >= 0.75);
+    if (sameLetters || typo) parent.set(find(b), find(a));
+  }
+  for (const a of keys) { // first name alone -> the one full name in that district
+    if (a.includes(' ')) continue;
+    const d = groups.get(a).district;
+    const roots = new Set(keys.filter((b) => b !== a && b.includes(' ') && groups.get(b).district === d && b.split(' ').includes(a) && !isBlocked(a, b)).map(find));
+    if (roots.size === 1) parent.set(find(a), [...roots][0]);
+  }
+  const clusters = new Map();
+  for (const k of keys) { const r = find(k); if (!clusters.has(r)) clusters.set(r, []); clusters.get(r).push(k); }
+  for (const members of clusters.values()) {
+    const all = members.flatMap((k) => groups.get(k).rows);
+    const counts = new Map();
+    all.forEach((r) => { const c = cleanName(r.interviewer); if (c.includes(' ')) counts.set(c, (counts.get(c) || 0) + 1); });
+    let best = [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0] || cleanName(all[0].interviewer);
+    best = best.replace(/\s+[A-Z]$/, ''); // drop a trailing initial ("Christian Sarfo A")
+    best = SPELLING[best.toLowerCase()] || best;
+    all.forEach((r) => { if (r.interviewer !== best) r.interviewer_as_typed = r.interviewer; r.interviewer = best; });
+  }
+}
+
 async function buildData(token) {
   const out = { submissions: [], multi: [], cdd: [], rapid_hh: [], sct_sites: [], monitor: [] };
   let curDate = null;
@@ -147,6 +226,9 @@ async function buildData(token) {
       }
     }
   }
+  mergeSupervisorNames(out.submissions);
+  const byId = new Map(out.submissions.map((r) => [String(r.id), r.interviewer]));
+  out.sct_sites.forEach((r) => { if (byId.has(String(r.id))) r.interviewer = byId.get(String(r.id)); });
   out.generated_at = new Date().toISOString();
   return out;
 }

@@ -71,7 +71,8 @@
     });
     const P = scoped().filter((r) => r.interviewer);
     PEOPLE = d3.rollups(P, (v) => {
-      const o = { n: v.length, last: d3.max(v, (r) => r.submitted_at), districts: [...new Set(v.map((r) => r.district).filter(Boolean))] };
+      const o = { n: v.length, last: d3.max(v, (r) => r.submitted_at), districts: [...new Set(v.map((r) => r.district).filter(Boolean))],
+        typed: [...new Set(v.map((r) => r.interviewer_as_typed).filter(Boolean).map((t) => t.replace(/\s+/g, ' ').trim()))] };
       FORMS.forEach((f) => { o[f] = v.filter((r) => r.form === f).length; });
       return o;
     }, (r) => r.interviewer.replace(/\s+/g, ' ').trim()).map(([name, v]) => ({ name, ...v }))
@@ -187,7 +188,7 @@
   function drawPeople() {
     const q = ($('#people-search').value || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const ranked = PEOPLE.map((p, i) => ({ ...p, rank: i + 1, label: `${i + 1}. ${p.name}`, total: p.n }));
-    const rows = q ? ranked.filter((p) => p.name.toLowerCase().includes(q)) : ranked.slice(0, TOP_PEOPLE);
+    const rows = q ? ranked.filter((p) => [p.name, ...p.typed].some((n) => n.toLowerCase().includes(q))) : ranked.slice(0, TOP_PEOPLE);
     const note = $('#people-note');
     if (q) note.textContent = rows.length ? `${plural(rows.length, 'supervisor')} matching “${$('#people-search').value.trim()}”` : '';
     else note.textContent = PEOPLE.length > TOP_PEOPLE ? `Showing the top ${TOP_PEOPLE} of ${fmt(PEOPLE.length)} supervisors · search to find anyone else` : PEOPLE.length ? `All ${plural(PEOPLE.length, 'supervisor')} shown` : '';
@@ -197,7 +198,7 @@
       max: d3.max(PEOPLE, (p) => p.n),
       right: (r) => fmt(r.n),
       rightMuted: (r) => `· ${ago(r.last)}`,
-      tip: (r) => [`Rank ${r.rank} of ${PEOPLE.length}`, r.districts.join(', ') || 'No district', plural(r.n, 'form'), ...formsShown().filter((f) => r[f]).map((f) => `${SHORT[f]}: ${r[f]}`), `Last sent: ${when(r.last)}`],
+      tip: (r) => [`Rank ${r.rank} of ${PEOPLE.length}`, r.districts.join(', ') || 'No district', plural(r.n, 'form'), ...formsShown().filter((f) => r[f]).map((f) => `${SHORT[f]}: ${r[f]}`), `Last sent: ${when(r.last)}`, r.typed.length ? `Also typed as: ${r.typed.slice(0, 4).join(' · ')}${r.typed.length > 4 ? ' …' : ''}` : null],
     });
   }
 

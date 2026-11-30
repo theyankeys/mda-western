@@ -25,6 +25,13 @@ Forms tracked:
 - Exact-count table (folded) and CSV downloads
 - Filters: district, form, period. Works on phones, tablets and laptops.
 
+## Supervisor names
+
+Supervisors often type their names differently from form to form. `api/data.js` merges spellings of the
+same name within a district (capitals, spacing, word order, initials, small typos, first name only) and
+shows the most common spelling; the original spelling is kept as `interviewer_as_typed`. To force or block
+a merge, edit `SAME_PERSON`, `NOT_SAME_PERSON` or `SPELLING` near the top of `api/data.js`.
+
 ## Drug administration section
 
 Figures for the Oncho/LF MDA (Round 2, latest year) come from the NTDP MDA app at ntdpgh.org.
